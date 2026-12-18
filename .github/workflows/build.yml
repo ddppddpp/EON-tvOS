@@ -42,15 +42,34 @@ jobs:
           EOF
 
       # pipefail so a failing xcodebuild fails the step instead of the formatter's exit code winning.
-      - name: Build
+      - name: Archive (unsigned, tvOS device)
         env:
           BRAND: ${{ inputs.brand || 'vivacom' }}
         run: |
           set -o pipefail
-          xcodebuild build \
+          xcodebuild archive \
             -project EON_TV.xcodeproj \
             -scheme EON_TV \
-            -destination 'generic/platform=tvOS Simulator' \
+            -destination 'generic/platform=tvOS' \
+            -archivePath build/EON_TV.xcarchive \
             -xcconfig "Config/Brands/${BRAND}.xcconfig" \
-            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" \
             | xcbeautify
+
+      # Package the unsigned .app as a Payload/*.ipa for sideloading (atvloadly re-signs it).
+      - name: Package unsigned .ipa
+        run: |
+          set -o pipefail
+          APP=$(ls -d build/EON_TV.xcarchive/Products/Applications/*.app | head -1)
+          echo "Found app bundle: $APP"
+          rm -rf build/Payload && mkdir -p build/Payload
+          cp -R "$APP" build/Payload/
+          (cd build && zip -qry EON_TV-unsigned.ipa Payload)
+          ls -la build/*.ipa
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: EON_TV-unsigned-ipa
+          path: build/EON_TV-unsigned.ipa
+          if-no-files-found: error
